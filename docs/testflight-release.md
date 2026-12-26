@@ -10,14 +10,20 @@ This runbook publishes the current iOS host app and keyboard extension to TestFl
 - Do not create new TestFlight groups. Use the existing `External` group.
 - Do not create a new App Store Connect version group unless the user explicitly asks for a marketing-version change.
 - Use an App Store Connect supported Xcode. If using a beta Xcode, verify Apple's release notes first.
-- Use the App Store Connect API key from 1Password only when needed. Do not store key material in the repo.
+- Fetch the App Store Connect API key from the password manager only when needed. Do not store key material or account identifiers in the repo.
 
-## Required IDs
+## Private Values
 
-- App Store Connect app id: `6786583730`
-- Existing external beta group id: `4af9debc-eb0c-46f0-bcd4-58b9d220e92a`
-- 1Password item: `Typeforme Apple Signing Materials 2026-07-02`
-- 1Password section/file for upload API key: `AppStoreConnectAPI/p8`
+The account identifiers and the place where the signing key is kept are not in this
+public repository. Put them in `.env.testflight` at the repository root, which Git ignores:
+
+```sh
+ASC_APP_ID=            # App Store Connect app id
+ASC_BETA_GROUP_ID=     # id of the existing external beta group
+SIGNING_ITEM=          # password manager item with the API key id and issuer id
+SIGNING_KEY_REF=       # op:// reference of the .p8 upload key
+OP=op                  # command that reads the password manager
+```
 
 ## Build And Upload
 
@@ -25,6 +31,7 @@ Run from the repository root.
 
 ```sh
 scripts/check-app-store-readiness.sh
+set -a; . ./.env.testflight; set +a
 
 OUT="dist/testflight/$(date +%Y%m%d-%H%M%S)"
 mkdir -p "$OUT"
@@ -57,8 +64,8 @@ KEYBOARD="$APP/PlugIns/TypeformeKeyboard.appex"
 Fetch the API key only after the archive is verified:
 
 ```sh
-op item get "Typeforme Apple Signing Materials 2026-07-02" --format=json > /tmp/typeforme-op-signing.json
-op read 'op://Private/Typeforme Apple Signing Materials 2026-07-02/AppStoreConnectAPI/p8' > /tmp/typeforme-asc-api-key.p8
+"$OP" item get "$SIGNING_ITEM" --format=json > /tmp/typeforme-op-signing.json
+"$OP" read "$SIGNING_KEY_REF" > /tmp/typeforme-asc-api-key.p8
 chmod 600 /tmp/typeforme-asc-api-key.p8
 
 KEY_ID="$(/usr/bin/python3 - <<'PY'
@@ -129,7 +136,7 @@ Poll App Store Connect at a low frequency until the uploaded build is `VALID`:
 
 ```sh
 curl -fsS -H "Authorization: Bearer $TOKEN" \
-  "https://api.appstoreconnect.apple.com/v1/builds?filter%5Bapp%5D=6786583730&filter%5Bversion%5D=$BUILD&include=betaGroups,betaAppReviewSubmission&limit=5" \
+  "https://api.appstoreconnect.apple.com/v1/builds?filter%5Bapp%5D=$ASC_APP_ID&filter%5Bversion%5D=$BUILD&include=betaGroups,betaAppReviewSubmission&limit=5" \
   > /tmp/typeforme-build.json
 ```
 
@@ -154,7 +161,7 @@ curl -fsS -X POST \
   -H "Authorization: Bearer $TOKEN" \
   -H 'Content-Type: application/json' \
   --data @/tmp/typeforme-add-external.json \
-  'https://api.appstoreconnect.apple.com/v1/betaGroups/4af9debc-eb0c-46f0-bcd4-58b9d220e92a/relationships/builds'
+  "https://api.appstoreconnect.apple.com/v1/betaGroups/$ASC_BETA_GROUP_ID/relationships/builds"
 
 curl -fsS -X POST \
   -H "Authorization: Bearer $TOKEN" \
